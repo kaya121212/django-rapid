@@ -8,6 +8,8 @@ import time
 import signal
 import sys
 import os
+import json
+from datetime import datetime
 from typing import Dict, Any, List
 
 try:
@@ -26,7 +28,7 @@ BASE_URL = f"http://127.0.0.1:{PORT}"
 REQUESTS = 1000
 CONCURRENCY = 10
 
-def run_ab_test(url: str) -> Dict[str, Any] | None:
+def run_ab_test(url: str, method: str = 'GET', post_data: str = None) -> Dict[str, Any] | None:
     """Run Apache Bench test and parse results."""
     try:
         cmd = [
@@ -36,8 +38,8 @@ def run_ab_test(url: str) -> Dict[str, Any] | None:
             '-q',  # Quiet mode
             url
         ]
-        
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, input=post_data if post_data else None)
         
         if result.returncode != 0:
             return None
@@ -48,16 +50,17 @@ def run_ab_test(url: str) -> Dict[str, Any] | None:
         metrics = {}
         
         # Time per request (mean)
-        match = re.search(r'Time per request:\s+([\d.]+)\s+\[ms\].*\(mean\)', output)
+        match = re.search(r'Time per request:\s+([\d.]+)\s+\[ms\]\s+\(mean\)', output)
         if match:
             metrics['mean'] = float(match.group(1))
-        
-        # Min time
-        match = re.search(r'Total:\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)', output)
+
+        # Connection times (min, mean, median, max)
+        match = re.search(r'Total:\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)', output)
         if match:
-            metrics['min'] = float(match.group(2))
-            metrics['median'] = float(match.group(4))
-            metrics['max'] = float(match.group(5))
+            metrics['min'] = float(match.group(1))
+            metrics['mean_conn'] = float(match.group(2))
+            metrics['median'] = float(match.group(3))
+            metrics['max'] = float(match.group(4))
         
         # Requests per second
         match = re.search(r'Requests per second:\s+([\d.]+)', output)
@@ -77,11 +80,11 @@ def run_ab_test(url: str) -> Dict[str, Any] | None:
                 if len(parts) >= 2:
                     try:
                         percent = int(parts[0].replace('%', ''))
-                        time_ms = int(parts[1])
+                        time_ms = float(parts[1])
                         percentiles[f'p{percent}'] = time_ms
                     except:
                         continue
-        
+
         metrics.update(percentiles)
         return metrics
         
@@ -184,7 +187,7 @@ def print_table(data: List[List[str]], headers: List[str], title: str = None):
     if title:
         print(f"\n{title}")
         print("-" * 80)
-    
+
     if HAS_TABULATE:
         print(tabulate(data, headers=headers, tablefmt='fancy_grid'))
     else:
@@ -196,14 +199,14 @@ def print_table(data: List[List[str]], headers: List[str], title: str = None):
                 if i < len(row):
                     max_width = max(max_width, len(str(row[i])))
             col_widths.append(max_width + 2)
-        
+
         # Print headers
         header_line = ""
         for i, header in enumerate(headers):
             header_line += str(header).ljust(col_widths[i])
         print(header_line)
         print("-" * sum(col_widths))
-        
+
         # Print data
         for row in data:
             row_line = ""
@@ -212,21 +215,144 @@ def print_table(data: List[List[str]], headers: List[str], title: str = None):
                     row_line += str(cell).ljust(col_widths[i])
             print(row_line)
 
+def write_results_to_file(django_results: Dict[str, Dict[str, Any]], fastapi_results: Dict[str, Dict[str, Any]], comparison_data: List[List[str]], summary_data: List[List[str]], throughput_info: str = None):
+    """Write benchmark results to a timestamped file in formatted table format."""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"benchmark_results_{timestamp}.txt"
+
+    try:
+        with open(filename, 'w') as f:
+            # Header
+            f.write("="*80 + "\n")
+            f.write("🚀 DJ-MSGSPEC vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON\n")
+            f.write("   Benchmarking Django with dj-msgspec (@json, @api) decorators vs FastAPI\n")
+            f.write("   Including serialization, validation, and plain JSON endpoints\n")
+            f.write("="*80 + "\n\n")
+
+            # Configuration
+            f.write("📋 BENCHMARK CONFIGURATION\n")
+            f.write("-"*50 + "\n")
+            f.write(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+            f.write(f"Requests: {REQUESTS}\n")
+            f.write(f"Concurrency: {CONCURRENCY}\n")
+            f.write(f"Port: {PORT}\n\n")
+
+            # Django Results
+            f.write("📦 DJANGO+MSGSPEC DETAILED RESULTS\n")
+            f.write("-"*50 + "\n")
+
+            django_table = []
+            for name in sorted(django_results.keys()):
+                stats = django_results[name]
+                django_table.append([
+                    name,
+                    f"{stats['mean']:.2f}ms",
+                    f"{stats.get('rps', 0):.1f}",
+                    f"{stats['min']:.1f}ms",
+                    f"{stats['median']:.1f}ms",
+                    f"{stats['max']:.1f}ms",
+                    f"{stats.get('transfer_rate', 0):.1f} KB/s"
+                ])
+
+            if django_table:
+                headers = ['Endpoint', 'Mean Time', 'RPS', 'Min', 'Median', 'Max', 'Transfer Rate']
+                f.write(tabulate(django_table, headers=headers, tablefmt='grid') + "\n\n")
+
+            # FastAPI Results
+            f.write("📦 FASTAPI DETAILED RESULTS\n")
+            f.write("-"*50 + "\n")
+
+            fastapi_table = []
+            for name in sorted(fastapi_results.keys()):
+                stats = fastapi_results[name]
+                fastapi_table.append([
+                    name,
+                    f"{stats['mean']:.2f}ms",
+                    f"{stats.get('rps', 0):.1f}",
+                    f"{stats['min']:.1f}ms",
+                    f"{stats['median']:.1f}ms",
+                    f"{stats['max']:.1f}ms",
+                    f"{stats.get('transfer_rate', 0):.1f} KB/s"
+                ])
+
+            if fastapi_table:
+                headers = ['Endpoint', 'Mean Time', 'RPS', 'Min', 'Median', 'Max', 'Transfer Rate']
+                f.write(tabulate(fastapi_table, headers=headers, tablefmt='grid') + "\n\n")
+
+            # Comparison Table
+            if comparison_data:
+                f.write("📊 DETAILED COMPARISON RESULTS\n")
+                f.write("-"*50 + "\n")
+                headers = ['Endpoint', 'Django+msgspec', 'FastAPI', 'Winner', 'Speed Diff']
+                f.write(tabulate(comparison_data, headers=headers, tablefmt='grid') + "\n\n")
+
+            # Reference Results
+            reference_data = []
+            for name in django_results:
+                if name not in fastapi_results:
+                    continue
+                if "(Plain)" in name or "(Direct)" in name:
+                    django_stats = django_results[name]
+                    fastapi_stats = fastapi_results[name]
+                    reference_data.append([
+                        name,
+                        f"{django_stats['mean']:.2f}ms",
+                        f"{fastapi_stats['mean']:.2f}ms",
+                        f"{fastapi_stats['mean']/django_stats['mean']:.2f}x" if django_stats['mean'] > 0 else "N/A"
+                    ])
+
+            if reference_data:
+                f.write("📋 REFERENCE RESULTS (Plain/Direct Endpoints)\n")
+                f.write("-"*50 + "\n")
+                headers = ['Endpoint', 'Django', 'FastAPI', 'FastAPI Factor']
+                f.write(tabulate(reference_data, headers=headers, tablefmt='grid') + "\n\n")
+
+            # Summary Table
+            if summary_data:
+                f.write("🏆 FINAL SUMMARY\n")
+                f.write("-"*50 + "\n")
+                headers = ['Category', 'Django Avg', 'FastAPI Avg', 'Speed Factor', 'Winner']
+                f.write(tabulate(summary_data, headers=headers, tablefmt='grid') + "\n\n")
+
+            # Throughput Info
+            if throughput_info:
+                f.write("🚀 THROUGHPUT COMPARISON\n")
+                f.write("-"*50 + "\n")
+                f.write(f"{throughput_info}\n\n")
+
+            # Footer
+            f.write("="*80 + "\n")
+            f.write("Benchmark completed successfully!\n")
+            f.write("="*80 + "\n")
+
+        print(f"\n💾 Results written to: {filename}")
+    except Exception as e:
+        print(f"Error writing results to file: {e}")
+
 def run_benchmark():
     """Run the benchmark comparison - testing servers sequentially."""
     endpoints = [
         # dj-msgspec vs FastAPI - the main comparison
-        ('/users/?count=100', '100 Users (dj-msgspec)'),
-        ('/users/?count=1000', '1000 Users (dj-msgspec)'),
-        ('/posts/?count=100', '100 Posts (dj-msgspec)'),
-        ('/posts/?count=1000', '1000 Posts (dj-msgspec)'),
-        ('/products/?count=100', '100 Products (dj-msgspec)'),
-        ('/mixed/', 'Mixed Data (dj-msgspec)'),
+        ('/users/?count=100', '100 Users', 'GET', None),
+        ('/users/?count=1000', '1000 Users', 'GET', None),
+        ('/posts/?count=100', '100 Posts', 'GET', None),
+        ('/posts/?count=1000', '1000 Posts', 'GET', None),
+        ('/products/?count=100', '100 Products', 'GET', None),
+        ('/mixed/', 'Mixed Data', 'GET', None),
+
+        # Input validation endpoints
+        ('/create-user/', 'Create User (POST)', 'POST', '{"name": "Test User", "email": "test@example.com", "age": 25}'),
+        ('/create-user-api/', 'Create User API (POST)', 'POST', '{"name": "Test User", "email": "test@example.com", "age": 25}'),
+
+        # Plain endpoints for reference (not included in main comparison)
+        ('/users-plain/?count=100', '100 Users (Plain)', 'GET', None),
+        ('/users-msgspec-direct/?count=100', '100 Users (Direct)', 'GET', None),
     ]
     
     print("\n" + "="*80)
-    print("🚀 DJ-MSGSPEC vs FASTAPI: JSON SERIALIZATION PERFORMANCE")
-    print("   Benchmarking Django with dj-msgspec (@json) decorators vs FastAPI")
+    print("🚀 DJ-MSGSPEC vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON")
+    print("   Benchmarking Django with dj-msgspec (@json, @api) decorators vs FastAPI")
+    print("   Including serialization, validation, and plain JSON endpoints")
     print(f"   Requests: {REQUESTS} | Concurrency: {CONCURRENCY} | Port: {PORT}")
     print("="*80)
     
@@ -241,10 +367,11 @@ def run_benchmark():
     
     django_process = start_server('django')
     if django_process:
-        for path, name in endpoints:
+        for endpoint_info in endpoints:
+            path, name, method, post_data = endpoint_info
             print(f"\n  Testing endpoint: {name}")
             url = f"{BASE_URL}{path}"
-            stats = run_ab_test(url)
+            stats = run_ab_test(url, method, post_data)
             if stats:
                 django_results[name] = stats
                 print(f"    Mean: {format_number(stats['mean'])}ms | RPS: {format_number(stats.get('rps', 0))}")
@@ -264,10 +391,11 @@ def run_benchmark():
     
     fastapi_process = start_server('fastapi')
     if fastapi_process:
-        for path, name in endpoints:
+        for endpoint_info in endpoints:
+            path, name, method, post_data = endpoint_info
             print(f"\n  Testing endpoint: {name}")
             url = f"{BASE_URL}{path}"
-            stats = run_ab_test(url)
+            stats = run_ab_test(url, method, post_data)
             if stats:
                 fastapi_results[name] = stats
                 print(f"    Mean: {format_number(stats['mean'])}ms | RPS: {format_number(stats.get('rps', 0))}")
@@ -287,21 +415,24 @@ def run_benchmark():
     for name in django_results:
         if name not in fastapi_results:
             continue
-            
+
+        # Skip plain and direct endpoints from main comparison
+        if "(Plain)" in name or "(Direct)" in name:
+            continue
+
         django_stats = django_results[name]
         fastapi_stats = fastapi_results[name]
         
         django_mean = django_stats['mean']
         fastapi_mean = fastapi_stats['mean']
-        speedup = fastapi_mean / django_mean
-        
-        # Determine winner
-        if speedup > 1:
+
+        # Determine winner (lower time is better)
+        if django_mean < fastapi_mean:
             winner = "Django ✅"
-            speed_diff = f"{speedup:.2f}x"
+            speed_diff = f"{fastapi_mean/django_mean:.2f}x"
         else:
             winner = "FastAPI ✅"
-            speed_diff = f"{1/speedup:.2f}x"
+            speed_diff = f"{django_mean/fastapi_mean:.2f}x"
         
         comparison_data.append([
             name,
@@ -320,27 +451,74 @@ def run_benchmark():
     print("📈 PERFORMANCE BY ENDPOINT TYPE")
     print("="*80)
     
-    # Analyze dj-msgspec endpoints (main comparison)
+    # Analyze all endpoints (main comparison)
     msgspec_data = []
     for name in django_results:
-        if 'dj-msgspec' in name and name in fastapi_results:
-            django_stats = django_results[name]
-            fastapi_stats = fastapi_results[name]
-            speedup = fastapi_stats['mean'] / django_stats['mean']
+        if name not in fastapi_results:
+            continue
 
-            msgspec_data.append([
-                name.replace(' (dj-msgspec)', ''),
-                f"{django_stats['mean']:.2f}ms",
-                f"{fastapi_stats['mean']:.2f}ms",
-                f"{speedup:.2f}x" if speedup > 1 else f"{1/speedup:.2f}x",
-                "Django" if speedup > 1 else "FastAPI"
-            ])
+        # Skip plain and direct endpoints from main comparison
+        if "(Plain)" in name or "(Direct)" in name:
+            continue
+
+        django_stats = django_results[name]
+        fastapi_stats = fastapi_results[name]
+
+        # Calculate speedup (lower time is better)
+        django_time = django_stats['mean']
+        fastapi_time = fastapi_stats['mean']
+
+        if django_time < fastapi_time:
+            factor = fastapi_time / django_time
+            faster = "Django"
+        else:
+            factor = django_time / fastapi_time
+            faster = "FastAPI"
+
+        msgspec_data.append([
+            name,
+            f"{django_time:.2f}ms",
+            f"{fastapi_time:.2f}ms",
+            f"{factor:.2f}x",
+            faster
+        ])
 
     if msgspec_data:
-        headers = ['Test', 'Django+dj-msgspec', 'FastAPI', 'Factor', 'Faster']
+        headers = ['Test', 'Django+msgspec', 'FastAPI', 'Factor', 'Faster']
         print_table(msgspec_data, headers, "🚀 dj-msgspec vs FastAPI Performance:")
-    
-    
+
+    # Show plain and direct endpoints for reference
+    print("\n" + "="*80)
+    print("📋 REFERENCE RESULTS (not included in main comparison)")
+    print("="*80)
+
+    reference_data = []
+    for name in django_results:
+        if name not in fastapi_results:
+            continue
+
+        # Only include plain and direct endpoints
+        if "(Plain)" not in name and "(Direct)" not in name:
+            continue
+
+        django_stats = django_results[name]
+        fastapi_stats = fastapi_results[name]
+
+        django_time = django_stats['mean']
+        fastapi_time = fastapi_stats['mean']
+
+        reference_data.append([
+            name,
+            f"{django_time:.2f}ms",
+            f"{fastapi_time:.2f}ms",
+            f"{fastapi_time/django_time:.2f}x" if django_time > 0 else "N/A"
+        ])
+
+    if reference_data:
+        headers = ['Test', 'Django', 'FastAPI', 'FastAPI Factor']
+        print_table(reference_data, headers, "📊 Plain/Direct Endpoints (Reference):")
+
+
     # Overall summary focused on dj-msgspec vs FastAPI
     if django_results and fastapi_results:
         print("\n" + "="*80)
@@ -349,19 +527,27 @@ def run_benchmark():
 
         summary_data = []
 
-        # dj-msgspec endpoints (main comparison)
-        django_msgspec = [django_results[k]['mean'] for k in django_results if 'dj-msgspec' in k]
-        fastapi_msgspec = [fastapi_results[k]['mean'] for k in fastapi_results if 'dj-msgspec' in k and k in django_results]
-        if django_msgspec and fastapi_msgspec:
-            django_msgspec_avg = statistics.mean(django_msgspec)
-            fastapi_msgspec_avg = statistics.mean(fastapi_msgspec)
-            msgspec_speedup = fastapi_msgspec_avg / django_msgspec_avg
+        # Main comparison endpoints (excluding plain and direct)
+        django_means = [django_results[k]['mean'] for k in django_results if "(Plain)" not in k and "(Direct)" not in k]
+        fastapi_means = [fastapi_results[k]['mean'] for k in fastapi_results if k in django_results and "(Plain)" not in k and "(Direct)" not in k]
+        if django_means and fastapi_means:
+            django_avg = statistics.mean(django_means)
+            fastapi_avg = statistics.mean(fastapi_means)
+
+            # Calculate factor (lower time is better)
+            if django_avg < fastapi_avg:
+                factor = fastapi_avg / django_avg
+                winner = "Django 🏆"
+            else:
+                factor = django_avg / fastapi_avg
+                winner = "FastAPI 🏆"
+
             summary_data.append([
-                "dj-msgspec (@json)",
-                f"{django_msgspec_avg:.2f}ms",
-                f"{fastapi_msgspec_avg:.2f}ms",
-                f"{msgspec_speedup:.2f}x" if msgspec_speedup > 1 else f"{1/msgspec_speedup:.2f}x",
-                "Django 🏆" if msgspec_speedup > 1 else "FastAPI 🏆"
+                "All Endpoints",
+                f"{django_avg:.2f}ms",
+                f"{fastapi_avg:.2f}ms",
+                f"{factor:.2f}x",
+                winner
             ])
 
 
@@ -369,23 +555,30 @@ def run_benchmark():
         headers = ['Category', 'Django Avg', 'FastAPI Avg', 'Speed Factor', 'Winner']
         print_table(summary_data, headers)
         
-        # Throughput comparison
-        django_rps = [s['rps'] for s in django_results.values() if 'rps' in s]
-        fastapi_rps = [s['rps'] for s in fastapi_results.values() if 'rps' in s]
-        
+        # Throughput comparison (excluding plain and direct endpoints)
+        django_rps = [s['rps'] for k, s in django_results.items() if 'rps' in s and "(Plain)" not in k and "(Direct)" not in k]
+        fastapi_rps = [s['rps'] for k, s in fastapi_results.items() if 'rps' in s and "(Plain)" not in k and "(Direct)" not in k]
+
+        throughput_info = None
         if django_rps and fastapi_rps:
             django_avg_rps = statistics.mean(django_rps)
             fastapi_avg_rps = statistics.mean(fastapi_rps)
             rps_ratio = django_avg_rps / fastapi_avg_rps
-            
+
             print(f"\n🚀 Throughput Comparison:")
             print(f"  Django+msgspec: {format_number(django_avg_rps)} req/s")
             print(f"  FastAPI:        {format_number(fastapi_avg_rps)} req/s")
-            
+
             if rps_ratio > 1:
-                print(f"  → Django handles {rps_ratio:.2f}x more requests/sec")
+                throughput_info = f"Django handles {rps_ratio:.2f}x more requests/sec"
+                print(f"  → {throughput_info}")
             else:
-                print(f"  → FastAPI handles {1/rps_ratio:.2f}x more requests/sec")
+                rps_ratio_inv = 1/rps_ratio
+                throughput_info = f"FastAPI handles {rps_ratio_inv:.2f}x more requests/sec"
+                print(f"  → {throughput_info}")
+
+        # Write results to file
+        write_results_to_file(django_results, fastapi_results, comparison_data, summary_data, throughput_info)
 
 if __name__ == '__main__':
     print("\n📝 SEQUENTIAL BENCHMARK")
