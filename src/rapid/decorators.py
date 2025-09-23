@@ -10,6 +10,23 @@ from .core import json_response, get_schema_decoder, get_schema_encoder
 
 T = TypeVar('T', bound=msgspec.Struct)
 
+# Cache for compiled validators
+_compiled_validators: dict[Type[T], tuple] = {}
+
+@lru_cache(maxsize=256)
+def get_compiled_validator(schema: Type[T]) -> tuple:
+    """Get pre-compiled validator components for a schema."""
+    decoder = get_schema_decoder(schema)
+    origin = get_origin(schema)
+    is_list = origin is list or origin is List
+    
+    if is_list:
+        inner_schema = get_args(schema)[0] if get_args(schema) else None
+    else:
+        inner_schema = schema
+    
+    return (decoder, is_list, inner_schema)
+
 
 def validate(
     schema: Type[T] | None = None,
@@ -55,6 +72,16 @@ def validate(
     decoder = None
     if request_schema:
         decoder = get_schema_decoder(request_schema)
+    
+    # Pre-compute response schema type info
+    response_is_list = False
+    response_inner_schema = response_schema
+    if response_schema:
+        origin = get_origin(response_schema)
+        response_is_list = origin is list or origin is List
+        if response_is_list:
+            args = get_args(response_schema)
+            response_inner_schema = args[0] if args else None
 
     def decorator(view_func: Callable) -> Callable:
         @wraps(view_func)
@@ -100,48 +127,34 @@ def validate(
             # Call the view function
             result = view_func(*args, **kwargs)
 
-            # EAFP: Try to check if it's HttpResponse
-            try:
-                if result.status_code and True:  # Access status_code
-                    return result
-            except AttributeError:
-                pass
-
+            # Fast path: already an HttpResponse (avoid any processing)
+            if hasattr(result, 'status_code'):
+                return result
+            
             # Validate and serialize response if schema provided
             if response_schema:
+                # Fast path: already a validated msgspec Struct
+                if hasattr(result, '__struct_fields__'):
+                    return json_response(result, response_schema)
+                
                 try:
-                    # Check if response_schema is a List type
-                    origin = get_origin(response_schema)
-                    
-                    if origin is list or origin is List:
+                    # Use pre-computed type info
+                    if response_is_list:
                         # It's a List[Schema], just pass to json_response which handles it
                         return json_response(result, response_schema)
                     
-                    # First validate the response data against the schema for non-List types
-                    # This will raise an exception if validation fails
+                    # For dicts, validate with msgspec.convert
                     if isinstance(result, dict):
-                        # Use msgspec.convert() for validation - faster than encode/decode
                         try:
                             # Convert dict to schema instance for validation
-                            validated = msgspec.convert(result, response_schema)
-                            # Pass the validated instance directly to json_response
-                            return json_response(validated, response_schema)
-                        except msgspec.ValidationError as e:
-                            return json_response({'error': f'Response validation failed: {str(e)}'}, status=500)
-                    elif hasattr(result, '__dict__') and not hasattr(result, '_meta'):
-                        # If it's an object with __dict__ (but not a Django model), validate its attributes
-                        obj_dict = result.__dict__
-                        try:
-                            # Convert dict to schema instance for validation
-                            validated = msgspec.convert(obj_dict, response_schema)
+                            validated = msgspec.convert(result, response_schema, strict=False)
                             # Pass the validated instance directly
                             return json_response(validated, response_schema)
                         except msgspec.ValidationError as e:
                             return json_response({'error': f'Response validation failed: {str(e)}'}, status=500)
-                    # Otherwise let json_response handle validation (for Django models, etc)
+                    
+                    # For other types, let json_response handle it
                     return json_response(result, response_schema)
-                except TypeError as e:
-                    return json_response({'error': f'Response validation failed: {str(e)}'}, status=500)
                 except Exception as e:
                     return json_response({'error': f'Response validation failed: {str(e)}'}, status=500)
             else:

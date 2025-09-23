@@ -69,7 +69,9 @@ def default_serializer(value: Any, schema: Type[T] | None = None) -> Any:
     # Handle QuerySets with optional schema filtering
     if isinstance(value, QuerySet):
         if schema_fields:
-            return [model_to_dict_with_schema(obj, schema_fields) for obj in value]
+            # Optimize QuerySet to only fetch needed fields
+            optimized_qs = value.only(*schema_fields) if len(schema_fields) < len(get_model_field_names(value.model)) else value
+            return [model_to_dict_with_schema(obj, schema_fields) for obj in optimized_qs]
         else:
             return list(value.values())
 
@@ -171,6 +173,18 @@ def encode(data: Any, schema: Type[T] | None = None) -> bytes:
     Returns:
         JSON bytes
     """
+    # Fast path: already bytes
+    if isinstance(data, bytes):
+        return data
+    
+    # Fast path: already a msgspec Struct instance
+    if hasattr(data, '__struct_fields__'):
+        return msgspec.json.encode(data)
+    
+    # Fast path: simple types that don't need schema validation
+    if schema is None and isinstance(data, (dict, list, str, int, float, bool)) and not isinstance(data, Model):
+        return msgspec.json.encode(data)
+    
     # Use optimized encoder with schema-aware hooks
     encoder = get_schema_encoder(schema)
     return encoder.encode(data)
