@@ -6,7 +6,7 @@ from typing import List
 from django.test import TestCase, RequestFactory
 
 from rapid import Schema, json, api, APIView
-from .models import TestUser
+from .models import UserModel
 
 
 class UserOut(Schema):
@@ -37,7 +37,7 @@ class TestAPIViewWithDecorators(TestCase):
     def setUp(self):
         """Set up test data."""
         self.factory = RequestFactory()
-        self.user = TestUser.objects.create(
+        self.user = UserModel.objects.create(
             name="John Doe",
             email="john@example.com",
             age=30
@@ -49,19 +49,19 @@ class TestAPIViewWithDecorators(TestCase):
         class UserAPI(APIView):
             @json(List[UserOut])
             def get(self, request):
-                return TestUser.objects.all()
-            
+                return UserModel.objects.all()
+
             @api(request_schema=UserIn, response_schema=UserOut)
             def post(self, request):
-                return TestUser.objects.create(
+                return UserModel.objects.create(
                     name=request.validated_data.name,
                     email=request.validated_data.email,
                     age=request.validated_data.age
                 )
-            
+
             @api(request_schema=UserUpdate, response_schema=UserOut)
             def put(self, request, user_id):
-                user = TestUser.objects.get(id=user_id)
+                user = UserModel.objects.get(id=user_id)
                 if request.validated_data.name:
                     user.name = request.validated_data.name
                 if request.validated_data.email:
@@ -70,10 +70,10 @@ class TestAPIViewWithDecorators(TestCase):
                     user.age = request.validated_data.age
                 user.save()
                 return user
-            
+
             @json()
             def delete(self, request, user_id):
-                TestUser.objects.filter(id=user_id).delete()
+                UserModel.objects.filter(id=user_id).delete()
                 return {"message": "User deleted", "id": user_id}
         
         view = UserAPI.as_view()
@@ -96,7 +96,7 @@ class TestAPIViewWithDecorators(TestCase):
         assert response.status_code == 200
         data = stdlib_json.loads(response.content)
         assert data["name"] == "Jane Doe"
-        assert TestUser.objects.filter(name="Jane Doe").exists()
+        assert UserModel.objects.filter(name="Jane Doe").exists()
         
         # Test PUT
         request = self.factory.put(
@@ -118,5 +118,5 @@ class TestAPIViewWithDecorators(TestCase):
         data = stdlib_json.loads(response.content)
         assert data["message"] == "User deleted"
         assert data["id"] == self.user.id
-        assert not TestUser.objects.filter(id=self.user.id).exists()
+        assert not UserModel.objects.filter(id=self.user.id).exists()
     

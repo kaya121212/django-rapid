@@ -7,7 +7,7 @@ from django.test import TestCase, RequestFactory
 from django.http import HttpResponse
 
 from rapid import Schema, json, validate, api, encode, decode, APIView
-from .models import TestUser
+from .models import UserModel
 
 
 class UserOut(Schema):
@@ -30,7 +30,7 @@ class TestCore(TestCase):
     
     def setUp(self):
         """Set up test data."""
-        self.user = TestUser.objects.create(
+        self.user = UserModel.objects.create(
             name="John Doe",
             email="john@example.com",
             age=30
@@ -57,9 +57,9 @@ class TestCore(TestCase):
     
     def test_encode_queryset_with_schema(self):
         """Test encoding a queryset with schema."""
-        TestUser.objects.create(name="Jane Doe", email="jane@example.com", age=25)
-        
-        json_bytes = encode(TestUser.objects.all(), UserOut)
+        UserModel.objects.create(name="Jane Doe", email="jane@example.com", age=25)
+
+        json_bytes = encode(UserModel.objects.all(), UserOut)
         data = stdlib_json.loads(json_bytes)
         
         assert len(data) == 2
@@ -68,9 +68,9 @@ class TestCore(TestCase):
     
     def test_encode_queryset_without_schema(self):
         """Test encoding a queryset without schema."""
-        json_bytes = encode(TestUser.objects.all())
+        json_bytes = encode(UserModel.objects.all())
         data = stdlib_json.loads(json_bytes)
-        
+
         assert len(data) == 1
         assert data[0]["name"] == "John Doe"
     
@@ -90,7 +90,7 @@ class TestDecorators(TestCase):
     def setUp(self):
         """Set up test data."""
         self.factory = RequestFactory()
-        TestUser.objects.create(
+        UserModel.objects.create(
             name="John Doe",
             email="john@example.com",
             age=30
@@ -100,8 +100,8 @@ class TestDecorators(TestCase):
         """Test @json decorator."""
         @json(List[UserOut])
         def get_users(request):
-            return TestUser.objects.all()
-        
+            return UserModel.objects.all()
+
         request = self.factory.get('/users/')
         response = get_users(request)
         
@@ -163,7 +163,7 @@ class TestDecorators(TestCase):
         @api(request_schema=UserIn, response_schema=UserOut)
         def create_user(request):
             user_data = request.validated_data
-            user = TestUser.objects.create(
+            user = UserModel.objects.create(
                 name=user_data.name,
                 email=user_data.email,
                 age=user_data.age
@@ -189,7 +189,7 @@ class TestViews(TestCase):
     def setUp(self):
         """Set up test data."""
         self.factory = RequestFactory()
-        self.user = TestUser.objects.create(
+        self.user = UserModel.objects.create(
             name="John Doe",
             email="john@example.com",
             age=30
@@ -200,12 +200,12 @@ class TestViews(TestCase):
         class UserListView(APIView):
             @json(List[UserOut])
             def get(self, request):
-                return TestUser.objects.all()
-            
+                return UserModel.objects.all()
+
             @api(request_schema=UserIn, response_schema=UserOut)
             def post(self, request):
                 user_data = request.validated_data
-                user = TestUser.objects.create(
+                user = UserModel.objects.create(
                     name=user_data.name,
                     email=user_data.email,
                     age=user_data.age
@@ -232,4 +232,4 @@ class TestViews(TestCase):
         assert response.status_code == 200
         data = stdlib_json.loads(response.content)
         assert data["name"] == "Alice"
-        assert TestUser.objects.filter(name="Alice").exists()
+        assert UserModel.objects.filter(name="Alice").exists()
