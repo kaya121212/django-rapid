@@ -1,9 +1,10 @@
 """URL configuration for benchmark."""
 
 from django.urls import path
-from .django_app import views
+from . import views
 
 urlpatterns = [
+    path('', views.index),
     # Pure serialization test - where our msgspec optimizations shine!
     path('large-dict/', views.large_dict_serialization),
 

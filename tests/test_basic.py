@@ -157,7 +157,7 @@ class TestDecorators(TestCase):
         assert response.content == b"Created"
     
     def test_validate_decorator_invalid_data(self):
-        """Test @validate decorator with invalid data."""
+        """Test @validate decorator with invalid data returns 422."""
         @validate(UserIn)
         def create_user(request):
             return HttpResponse("Created")
@@ -168,8 +168,8 @@ class TestDecorators(TestCase):
             content_type='application/json'
         )
         response = create_user(request)
-        
-        assert response.status_code == 400
+
+        assert response.status_code == 422
         data = stdlib_json.loads(response.content)
         assert "error" in data
     

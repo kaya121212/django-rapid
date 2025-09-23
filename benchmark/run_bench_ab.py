@@ -224,8 +224,8 @@ def write_results_to_file(django_results: Dict[str, Dict[str, Any]], fastapi_res
         with open(filename, 'w') as f:
             # Header
             f.write("="*80 + "\n")
-            f.write("🚀 DJ-MSGSPEC vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON\n")
-            f.write("   Benchmarking Django with dj-msgspec (@validate) decorator vs FastAPI\n")
+            f.write("🚀 django-rapid vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON\n")
+            f.write("   Benchmarking Django with django-rapid (@validate) decorator vs FastAPI\n")
             f.write("   Including serialization, validation, and plain JSON endpoints\n")
             f.write("="*80 + "\n\n")
 
@@ -351,8 +351,8 @@ def run_benchmark():
     ]
     
     print("\n" + "="*80)
-    print("🚀 DJ-MSGSPEC vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON")
-    print("   Benchmarking Django with dj-msgspec (@validate) decorator vs FastAPI")
+    print("🚀 django-rapid vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON")
+    print("   Benchmarking Django with django-rapid (@validate) decorator vs FastAPI")
     print("   Including serialization, validation, and plain JSON endpoints")
     print(f"   Requests: {REQUESTS} | Concurrency: {CONCURRENCY} | Port: {PORT}")
     print("="*80)
@@ -486,7 +486,7 @@ def run_benchmark():
 
     if msgspec_data:
         headers = ['Test', 'Django+msgspec', 'FastAPI', 'Factor', 'Faster']
-        print_table(msgspec_data, headers, "🚀 dj-msgspec vs FastAPI Performance:")
+        print_table(msgspec_data, headers, "🚀 django-rapid vs FastAPI Performance:")
 
     # Show plain and direct endpoints for reference
     print("\n" + "="*80)
@@ -520,10 +520,10 @@ def run_benchmark():
         print_table(reference_data, headers, "📊 Plain/Direct Endpoints (Reference):")
 
 
-    # Overall summary focused on dj-msgspec vs FastAPI
+    # Overall summary focused on django-rapid vs FastAPI
     if django_results and fastapi_results:
         print("\n" + "="*80)
-        print("🏆 DJ-MSGSPEC vs FASTAPI: THE RESULTS")
+        print("🏆 django-rapid vs FASTAPI: THE RESULTS")
         print("="*80)
 
         summary_data = []

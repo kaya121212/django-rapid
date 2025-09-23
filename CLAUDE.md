@@ -4,18 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is `dj-msgspec`, a Django package that provides high-performance JSON serialization using msgspec with a FastAPI-like decorator syntax. The package is distributed under the name `dj-msgspec` but imports as `rapid`.
+This is `django-rapid`, a Django package that provides high-performance JSON serialization using msgspec with a FastAPI-like decorator syntax. The package is distributed under the name `django-rapid` but imports as `rapid`.
 
 ## Commands
 
 ### Testing
+
 - `just test` - Run all tests with verbose output
-- `just quick` - Run tests quickly without verbose output  
+- `just quick` - Run tests quickly without verbose output
 - `just test-specific <pattern>` - Run specific test matching pattern (e.g., `just test-specific test_json_decorator`)
 - `just test-cov` - Run tests with coverage report
 - `just watch` - Watch and rerun tests on file changes
 
 ### Development
+
 - `just install` - Install all dependencies including dev dependencies
 - `just dev` - Install package in editable mode
 - `just lint` - Run ruff linting on src/ and tests/
@@ -25,6 +27,7 @@ This is `dj-msgspec`, a Django package that provides high-performance JSON seria
 - `just clean` - Remove all build artifacts and caches
 
 ### Debugging
+
 - `just shell` - Open Django shell with the package loaded
 
 ## Architecture
@@ -40,10 +43,12 @@ This is `dj-msgspec`, a Django package that provides high-performance JSON seria
 ### Key Components
 
 #### Schemas (`src/rapid/schemas.py`)
-- `Schema` class extends `msgspec.Struct` 
+
+- `Schema` class extends `msgspec.Struct`
 - All user schemas inherit from this base class
 
 #### Core Serialization (`src/rapid/core.py`)
+
 - `encode(data, schema)` - Handles Django QuerySets, Model instances, and lists
   - Detects `List[Schema]` vs `Schema` type hints
   - Automatically extracts model fields matching schema fields
@@ -52,18 +57,21 @@ This is `dj-msgspec`, a Django package that provides high-performance JSON seria
 - `json_response(data, schema)` - Creates Django HttpResponse with msgspec encoding
 
 #### Decorators (`src/rapid/decorators.py`)
+
 - Decorators detect if they're applied to functions vs methods by checking if first arg is `HttpRequest`
 - `@json(schema)` - Response serialization only
-- `@validate(schema)` - Request validation only  
+- `@validate(schema)` - Request validation only
 - `@api(request_schema, response_schema)` - Combined validation and serialization
 - All decorators set `_is_decorated` flag to prevent double processing
 
 #### Views (`src/rapid/views.py`)
+
 - `APIView` - Base class, requires decorators on methods (no class-level schemas)
 - Helper classes: `ListAPIView`, `CreateAPIView`, `UpdateAPIView`, `DetailAPIView`
 - `perform_create()` and `perform_update()` convert msgspec Structs to dicts for Django ORM
 
 ### Testing Structure
+
 - Tests in `tests/` use a `TestUser` model defined in `tests/models.py`
 - Test settings in `tests/settings.py` use in-memory SQLite
 - Tests must set `PYTHONPATH=.:src` and `DJANGO_SETTINGS_MODULE=tests.settings`
@@ -80,7 +88,7 @@ This is `dj-msgspec`, a Django package that provides high-performance JSON seria
 
 ## Common Issues
 
-1. **Import Name**: Package installs as `dj-msgspec` but imports as `rapid` (not `dj_msgspec` or `django_msgspec`)
+1. **Import Name**: Package installs as `django-rapid` but imports as `rapid` (not `dj_msgspec` or `django_msgspec`)
 
 2. **Type Hints**: Must use `from typing import List` and `List[Schema]`, not Python 3.9+ `list[Schema]`
 

@@ -1,9 +1,10 @@
-"""Tests for class-based views with decorators."""
+"""Tests for class-based views and functional APIs with decorators."""
 
 import json as stdlib_json
 import pytest
 from typing import List
 from django.test import TestCase, RequestFactory
+from django.http import HttpRequest
 
 from rapid import Schema, validate, APIView
 from .models import UserModel
@@ -118,4 +119,400 @@ class TestAPIViewWithDecorators(TestCase):
         assert data["message"] == "User deleted"
         assert data["id"] == self.user.id
         assert not UserModel.objects.filter(id=self.user.id).exists()
+
+
+class TestFunctionalAPIs(TestCase):
+    """Test functional API views with decorators - organized by functionality."""
     
+
+    def setUp(self):
+        """Set up test data."""
+        self.factory = RequestFactory()
+
+    # === SUCCESS CASES ===
+    def test_functional_api_request_validation_success(self):
+        """Test functional API with valid request data."""
+
+        class RequestSchema(Schema):
+            message: str
+            count: int
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {
+                "received": request.validated_data.message,
+                "count": request.validated_data.count
+            }
+
+        request = self.factory.post('/api/', data=b'{"message": "hello", "count": 42}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["received"] == "hello"
+        assert data["count"] == 42
+
+    def test_functional_api_response_serialization_only(self):
+        """Test functional API with response serialization only."""
+
+        class ResponseSchema(Schema):
+            message: str
+            data: dict
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "success", "data": {"key": "value"}}
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] == "success"
+        assert data["data"] == {"key": "value"}
+
+    def test_functional_api_both_schemas(self):
+        """Test functional API with both request and response schemas."""
+
+        class RequestSchema(Schema):
+            name: str
+
+        class ResponseSchema(Schema):
+            message: str
+
+        @validate(RequestSchema, response_schema=ResponseSchema)
+        def index(request):
+            return {"message": f"Hello {request.validated_data.name}"}
+
+        request = self.factory.post('/api/', data=b'{"name": "world"}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] == "Hello world"
+
+    # === ERROR CASES ===
+
+    # JSON Parsing Errors (400)
+    def test_functional_api_malformed_json(self):
+        """Test functional API with malformed JSON - should return 400."""
+
+        class RequestSchema(Schema):
+            message: str
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'invalid json {', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 400
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    # Schema Validation Errors (422)
+    def test_functional_api_missing_required_field(self):
+        """Test functional API with missing required field."""
+
+        class RequestSchema(Schema):
+            message: str
+            count: int
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'{"message": "hello"}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 422
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    def test_functional_api_wrong_field_name(self):
+        """Test functional API with wrong field name (typo)."""
+
+        class RequestSchema(Schema):
+            message: str
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'{"mesage": "hello"}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 422
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    def test_functional_api_wrong_type(self):
+        """Test functional API with wrong data type."""
+
+        class RequestSchema(Schema):
+            count: int
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'{"count": "not_a_number"}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 422
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    def test_functional_api_empty_body_required_fields(self):
+        """Test functional API with empty body but required fields."""
+
+        class RequestSchema(Schema):
+            message: str
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 422
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    def test_functional_api_nested_validation_error(self):
+        """Test functional API with nested object validation error."""
+
+        class NestedSchema(Schema):
+            value: int
+
+        class RequestSchema(Schema):
+            message: str
+            nested: NestedSchema
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'{"message": "test", "nested": {"value": "not_int"}}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 422
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    def test_functional_api_array_validation_error(self):
+        """Test functional API with array validation error."""
+
+        class RequestSchema(Schema):
+            items: List[str]
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"success": True}
+
+        request = self.factory.post('/api/', data=b'{"items": ["valid", 123, true]}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 422
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+
+    # === EDGE CASES ===
+    def test_functional_api_optional_fields(self):
+        """Test functional API with optional fields."""
+
+        class RequestSchema(Schema):
+            message: str = None
+            count: int = 0
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            data = request.validated_data
+            return {
+                "message": data.message,
+                "count": data.count
+            }
+
+        request = self.factory.post('/api/', data=b'{}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] is None
+        assert data["count"] == 0
+
+    def test_functional_api_extra_fields_allowed(self):
+        """Test that extra fields are allowed by default."""
+
+        class RequestSchema(Schema):
+            message: str
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"received": request.validated_data.message}
+
+        request = self.factory.post('/api/', data=b'{"message": "hello", "extra": "field", "another": 123}', content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["received"] == "hello"
+
+    def test_functional_api_unicode_support(self):
+        """Test functional API with unicode characters."""
+
+        class RequestSchema(Schema):
+            message: str
+
+        @validate(request_schema=RequestSchema)
+        def index(request):
+            return {"echo": request.validated_data.message}
+
+        request = self.factory.post('/api/', data=r'{"message": "\ud83d\ude00 \u2705"}'.encode(), content_type='application/json')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["echo"] == "😀 ✅"
+
+    # === RESPONSE VALIDATION TESTS ===
+    def test_response_validation_success(self):
+        """Test that response validation passes when data matches schema."""
+
+        class ResponseSchema(Schema):
+            message: str
+            count: int
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "hello", "count": 42}
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] == "hello"
+        assert data["count"] == 42
+
+    def test_response_validation_missing_field(self):
+        """Test that response validation fails when required field is missing."""
+
+        class ResponseSchema(Schema):
+            message: str
+            count: int
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "hello"}  # Missing 'count' field
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 500
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+        assert "Response validation failed" in data["error"]
+
+    def test_response_validation_wrong_type(self):
+        """Test that response validation fails when field has wrong type."""
+
+        class ResponseSchema(Schema):
+            message: str
+            count: int
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "hello", "count": "not_a_number"}  # Wrong type
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 500
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+        assert "Response validation failed" in data["error"]
+
+    def test_response_validation_extra_fields_filtered(self):
+        """Test that response validation filters out extra fields not in schema."""
+
+        class ResponseSchema(Schema):
+            message: str
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "hello", "extra": "field", "another": 123}
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] == "hello"
+        assert "extra" not in data
+        assert "another" not in data
+
+    def test_response_validation_nested_object(self):
+        """Test response validation with nested object."""
+
+        class NestedSchema(Schema):
+            value: int
+
+        class ResponseSchema(Schema):
+            message: str
+            nested: NestedSchema
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "test", "nested": {"value": 42}}
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] == "test"
+        assert data["nested"]["value"] == 42
+
+    def test_response_validation_nested_object_invalid(self):
+        """Test response validation fails with invalid nested object."""
+
+        class NestedSchema(Schema):
+            value: int
+
+        class ResponseSchema(Schema):
+            message: str
+            nested: NestedSchema
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "test", "nested": {"value": "not_int"}}
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 500
+        data = stdlib_json.loads(response.content)
+        assert "error" in data
+        assert "Response validation failed" in data["error"]
+
+    def test_response_validation_with_optional_fields(self):
+        """Test response validation with optional fields."""
+
+        class ResponseSchema(Schema):
+            message: str
+            count: int | None = None
+
+        @validate(response_schema=ResponseSchema)
+        def index(request):
+            return {"message": "hello"}  # count is optional
+
+        request = self.factory.get('/api/')
+        response = index(request)
+
+        assert response.status_code == 200
+        data = stdlib_json.loads(response.content)
+        assert data["message"] == "hello"
+        assert data["count"] is None

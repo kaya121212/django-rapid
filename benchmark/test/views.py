@@ -1,49 +1,15 @@
-"""Real-world benchmark views using dj-msgspec decorators with actual Django models."""
+"""Real-world benchmark views using django-rapid decorators with actual Django models."""
 
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
 from typing import List
 from django.http import HttpRequest, JsonResponse, HttpResponse
 from django.db import models
+from django.views.decorators.csrf import csrf_exempt
+from .models import User, Post
 from rapid import validate, Schema
 import msgspec
-
-# Real Django Models for realistic benchmarking
-class User(models.Model):
-    """Real Django User model with relationships."""
-    name = models.CharField(max_length=100)
-    email = models.EmailField(unique=True)
-    age = models.PositiveIntegerField()
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        indexes = [
-            models.Index(fields=['email']),
-            models.Index(fields=['is_active']),
-        ]
-
-    def __str__(self):
-        return f"{self.name} ({self.email})"
-
-class Post(models.Model):
-    """Real Django Post model with relationships."""
-    title = models.CharField(max_length=200)
-    content = models.TextField()
-    author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='posts')
-    published_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    view_count = models.PositiveIntegerField(default=0)
-    is_published = models.BooleanField(default=False)
-
-    class Meta:
-        indexes = [
-            models.Index(fields=['author', 'is_published']),
-            models.Index(fields=['published_at']),
-        ]
 
 # Schemas for serialization
 class UserSchema(Schema):
@@ -69,6 +35,20 @@ class CreateUserSchema(Schema):
     email: str
     age: int
     is_active: bool = True
+
+
+
+class IndexSchema(Schema):
+    message: str
+
+@csrf_exempt
+@validate(IndexSchema)
+def index(request):
+    return {
+        "asdf": "Hello, World!"
+    }
+    
+
 
 # Database operations (real-world scenarios)
 def get_users_from_db(limit=100):

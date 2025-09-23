@@ -1,11 +1,11 @@
-# dj-msgspec
+# django-rapid
 
 Fast JSON serialization and validation for Django using msgspec. Provides a simple, FastAPI-like interface for high-performance JSON encoding/decoding with automatic request validation and response serialization.
 
 ## Installation
 
 ```bash
-pip install dj-msgspec
+pip install django-rapid
 ```
 
 ## Quick Start
@@ -221,7 +221,7 @@ class ArticleUpdate(UpdateAPIView):
 
 ## Performance
 
-dj-msgspec uses msgspec for JSON operations, providing:
+django-rapid uses msgspec for JSON operations, providing:
 
 - 3-10x faster serialization than Django's built-in JSON encoder
 - 2-5x faster than Django REST Framework
