@@ -8,6 +8,14 @@ from django.views import View
 from .core import json_response
 from .decorators import json, validate, api
 
+# Fast utility for struct to dict conversion
+def struct_to_dict(data):
+    """Convert msgspec.Struct to dict efficiently."""
+    # Fast path for msgspec.Struct
+    if isinstance(data, msgspec.Struct):
+        return {f: getattr(data, f) for f in data.__struct_fields__}
+    return data
+
 
 T = TypeVar('T', bound=msgspec.Struct)
 
@@ -100,15 +108,7 @@ class ListAPIView(APIView):
     
     def perform_create(self, validated_data):
         """Create the model instance from validated data."""
-        if isinstance(validated_data, msgspec.Struct):
-            # Convert Struct to dict
-            data_dict = {
-                field: getattr(validated_data, field)
-                for field in validated_data.__struct_fields__
-            }
-        else:
-            data_dict = validated_data
-        
+        data_dict = struct_to_dict(validated_data)
         return self.model.objects.create(**data_dict)
 
 
@@ -128,15 +128,7 @@ class CreateAPIView(APIView):
     
     def perform_create(self, validated_data):
         """Create the model instance from validated data."""
-        if isinstance(validated_data, msgspec.Struct):
-            # Convert Struct to dict
-            data_dict = {
-                field: getattr(validated_data, field)
-                for field in validated_data.__struct_fields__
-            }
-        else:
-            data_dict = validated_data
-        
+        data_dict = struct_to_dict(validated_data)
         return self.model.objects.create(**data_dict)
 
 
@@ -154,15 +146,7 @@ class UpdateAPIView(ModelAPIView):
     
     def perform_update(self, instance, validated_data):
         """Update the model instance with validated data."""
-        if isinstance(validated_data, msgspec.Struct):
-            # Convert Struct to dict
-            data_dict = {
-                field: getattr(validated_data, field)
-                for field in validated_data.__struct_fields__
-            }
-        else:
-            data_dict = validated_data
-        
+        data_dict = struct_to_dict(validated_data)
         for key, value in data_dict.items():
             setattr(instance, key, value)
         instance.save()
@@ -196,15 +180,7 @@ class DetailAPIView(ModelAPIView):
     
     def perform_update(self, instance, validated_data):
         """Update the model instance with validated data."""
-        if isinstance(validated_data, msgspec.Struct):
-            # Convert Struct to dict
-            data_dict = {
-                field: getattr(validated_data, field)
-                for field in validated_data.__struct_fields__
-            }
-        else:
-            data_dict = validated_data
-        
+        data_dict = struct_to_dict(validated_data)
         for key, value in data_dict.items():
             setattr(instance, key, value)
         instance.save()

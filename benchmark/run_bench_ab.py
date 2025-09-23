@@ -332,21 +332,22 @@ def write_results_to_file(django_results: Dict[str, Dict[str, Any]], fastapi_res
 def run_benchmark():
     """Run the benchmark comparison - testing servers sequentially."""
     endpoints = [
-        # dj-msgspec vs FastAPI - the main comparison
-        ('/users/?count=100', '100 Users', 'GET', None),
-        ('/users/?count=1000', '1000 Users', 'GET', None),
-        ('/posts/?count=100', '100 Posts', 'GET', None),
-        ('/posts/?count=1000', '1000 Posts', 'GET', None),
-        ('/products/?count=100', '100 Products', 'GET', None),
-        ('/mixed/', 'Mixed Data', 'GET', None),
+        # Pure serialization test - where our msgspec optimizations shine!
+        ('/large-dict/?size=100', 'Large Dict (100)', 'GET', None),
+        ('/large-dict/?size=1000', 'Large Dict (1000)', 'GET', None),
 
-        # Input validation endpoints
+        # Real-world Django ORM vs SQLAlchemy endpoints
+        ('/users/?limit=100', '100 Users (DB)', 'GET', None),
+        ('/users/?limit=1000', '1000 Users (DB)', 'GET', None),
+        ('/posts/?limit=100', '100 Posts (DB)', 'GET', None),
+        ('/posts/?limit=1000', '1000 Posts (DB)', 'GET', None),
         ('/create-user/', 'Create User (POST)', 'POST', '{"name": "Test User", "email": "test@example.com", "age": 25}'),
-        ('/create-user-api/', 'Create User API (POST)', 'POST', '{"name": "Test User", "email": "test@example.com", "age": 25}'),
+        ('/search-users/?q=test&limit=50', 'Search Users', 'GET', None),
+        ('/dashboard/', 'Dashboard Stats', 'GET', None),
 
-        # Plain endpoints for reference (not included in main comparison)
-        ('/users-plain/?count=100', '100 Users (Plain)', 'GET', None),
-        ('/users-msgspec-direct/?count=100', '100 Users (Direct)', 'GET', None),
+        # Reference endpoints for comparison (not included in main comparison)
+        ('/users-plain/?limit=100', '100 Users (Plain)', 'GET', None),
+        ('/users-msgspec-direct/?limit=100', '100 Users (Direct)', 'GET', None),
     ]
     
     print("\n" + "="*80)

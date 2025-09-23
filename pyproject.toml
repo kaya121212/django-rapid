@@ -41,3 +41,10 @@ src = ["src", "tests"]
 python_version = "3.12"
 strict = true
 ignore_missing_imports = true
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "pytest-django>=4.11.1",
+    "sqlalchemy>=2.0.43",
+]

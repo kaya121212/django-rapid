@@ -5,7 +5,7 @@ from typing import Type, TypeVar, Callable, Any, List
 import msgspec
 from django.http import HttpRequest
 
-from .core import json_response
+from .core import json_response, get_schema_decoder, get_schema_encoder
 
 
 T = TypeVar('T', bound=msgspec.Struct)
@@ -32,23 +32,20 @@ def json(schema: Type[T] | None = None):
     def decorator(view_func: Callable) -> Callable:
         @wraps(view_func)
         def wrapper(*args, **kwargs) -> Any:
-            # Handle both function (request, ...) and method (self, request, ...) signatures
-            if args and hasattr(args[0], '__class__') and hasattr(args[0].__class__, '__mro__'):
-                # It's a method call (first arg is self)
-                result = view_func(*args, **kwargs)
-            else:
-                # It's a function call
-                result = view_func(*args, **kwargs)
+            result = view_func(*args, **kwargs)
             
-            # If already an HttpResponse, return as-is
-            from django.http import HttpResponse
-            if isinstance(result, HttpResponse):
-                return result
+            # EAFP: Try to check if it's HttpResponse
+            try:
+                # HttpResponse has these attributes
+                if result.status_code and True:  # Access status_code
+                    return result
+            except AttributeError:
+                pass
             
             # Otherwise, serialize with msgspec
             return json_response(result, schema)
         
-        # Mark as decorated so APIView knows not to apply class-level schemas
+        # Mark as decorated
         wrapper._is_decorated = True
         return wrapper
     return decorator
@@ -56,49 +53,60 @@ def json(schema: Type[T] | None = None):
 
 def validate(request_schema: Type[T]):
     """Decorator to validate request data against a schema.
-    
+
     Usage:
         @validate(UserIn)
         def create_user(request):
             # request.validated_data contains the validated schema instance
             user_data = request.validated_data
             ...
-    
+
     Args:
         request_schema: msgspec.Struct schema for request validation
-    
+
     Returns:
         Decorated view function with request validation
     """
+    # Get optimized decoder for this schema
+    decoder = get_schema_decoder(request_schema)
+    
     def decorator(view_func: Callable) -> Callable:
         @wraps(view_func)
         def wrapper(*args, **kwargs) -> Any:
-            # Determine if it's a method or function call
-            # Check if the first argument looks like a Django request
-            from django.http import HttpRequest
-            if args and isinstance(args[0], HttpRequest):
-                # Function call: (request, ...)
-                request = args[0]
-            elif len(args) > 1 and isinstance(args[1], HttpRequest):
-                # Method call: (self, request, ...)
-                request = args[1]
-            else:
-                # Try to find request in kwargs
+            # EAFP: Try to access request directly
+            request = None
+            if args:
+                # Try first arg
+                try:
+                    if args[0].method:  # Access method directly
+                        request = args[0]
+                except (AttributeError, IndexError):
+                    # Try second arg (method call)
+                    if len(args) > 1:
+                        try:
+                            if args[1].method:
+                                request = args[1]
+                        except AttributeError:
+                            pass
+            
+            if not request:
                 request = kwargs.get('request')
             
-            if request and hasattr(request, 'method') and request.method in ['POST', 'PUT', 'PATCH']:
+            if request:
                 try:
-                    # Decode and validate request body
-                    decoder = msgspec.json.Decoder(type=request_schema)
-                    validated_data = decoder.decode(request.body)
-                    # Attach validated data to request
-                    request.validated_data = validated_data
+                    method = request.method
+                    if method in ('POST', 'PUT', 'PATCH'):
+                        # Decode and validate request body
+                        validated_data = decoder.decode(request.body)
+                        request.validated_data = validated_data
                 except msgspec.ValidationError as e:
                     from django.http import JsonResponse
                     return JsonResponse(
                         {'error': f'Validation error: {str(e)}'},
                         status=400
                     )
+                except AttributeError:
+                    pass  # Not a request object
                 except Exception as e:
                     from django.http import JsonResponse
                     return JsonResponse(
@@ -116,64 +124,77 @@ def validate(request_schema: Type[T]):
 
 def api(request_schema: Type[T] | None = None, response_schema: Type[T] | None = None):
     """Combined decorator for request validation and response serialization.
-    
+
     Usage:
         @api(request_schema=UserIn, response_schema=UserOut)
         def update_user(request, user_id):
             user_data = request.validated_data
             # ... update user ...
             return updated_user
-    
+
     Args:
         request_schema: Optional schema for request validation
         response_schema: Optional schema for response serialization
-    
+
     Returns:
         Decorated view with both validation and serialization
     """
+    # Get optimized decoder if request schema provided
+    decoder = None
+    if request_schema:
+        decoder = get_schema_decoder(request_schema)
+    
     def decorator(view_func: Callable) -> Callable:
         @wraps(view_func)
         def wrapper(*args, **kwargs) -> Any:
-            # Determine if it's a method or function call
-            # Check if the first argument looks like a Django request
-            from django.http import HttpRequest
-            if args and isinstance(args[0], HttpRequest):
-                # Function call: (request, ...)
-                request = args[0]
-            elif len(args) > 1 and isinstance(args[1], HttpRequest):
-                # Method call: (self, request, ...)
-                request = args[1]
-            else:
-                # Try to find request in kwargs
+            # EAFP: Try to access request directly
+            request = None
+            if args:
+                # Try first arg
+                try:
+                    if args[0].method:  # Access method directly
+                        request = args[0]
+                except (AttributeError, IndexError):
+                    # Try second arg (method call)
+                    if len(args) > 1:
+                        try:
+                            if args[1].method:
+                                request = args[1]
+                        except AttributeError:
+                            pass
+            
+            if not request:
                 request = kwargs.get('request')
             
             # Validate request if schema provided
-            if request_schema and request and hasattr(request, 'method') and request.method in ['POST', 'PUT', 'PATCH']:
+            if decoder and request:
                 try:
-                    # Get request body
-                    body = request.body if hasattr(request, 'body') else request.read()
-                    if isinstance(body, str):
-                        body = body.encode('utf-8')
-                    
-                    if not body:
-                        # Empty body, set validated_data to None
-                        request.validated_data = None
-                    else:
-                        decoder = msgspec.json.Decoder(type=request_schema)
-                        validated_data = decoder.decode(body)
-                        request.validated_data = validated_data
+                    method = request.method
+                    if method in ('POST', 'PUT', 'PATCH'):
+                        body = request.body
+                        if not body:
+                            request.validated_data = None
+                        else:
+                            if type(body) is str:
+                                body = body.encode('utf-8')
+                            validated_data = decoder.decode(body)
+                            request.validated_data = validated_data
                 except msgspec.ValidationError as e:
                     return json_response({'error': f'Validation error: {str(e)}'}, status=400)
+                except AttributeError:
+                    pass  # Not a request object
                 except Exception as e:
                     return json_response({'error': f'Invalid request data: {str(e)}'}, status=400)
             
             # Call the view function
             result = view_func(*args, **kwargs)
             
-            # If already an HttpResponse, check if we need to serialize
-            from django.http import HttpResponse
-            if isinstance(result, HttpResponse):
-                return result
+            # EAFP: Try to check if it's HttpResponse
+            try:
+                if result.status_code and True:  # Access status_code
+                    return result
+            except AttributeError:
+                pass
             
             # Serialize response if schema provided
             return json_response(result, response_schema)

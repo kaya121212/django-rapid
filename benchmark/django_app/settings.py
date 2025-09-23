@@ -30,6 +30,7 @@ ALLOWED_HOSTS = ['*']
 INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.auth',
+    'benchmark.django_app',  # Our benchmark app
 ]
 
 MIDDLEWARE = []
@@ -60,7 +61,7 @@ WSGI_APPLICATION = 'benchmark_django.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': ':memory:',
+        'NAME': BASE_DIR / 'benchmark_db.sqlite3',
     }
 }
 
