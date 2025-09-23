@@ -4,9 +4,10 @@ from typing import Type, TypeVar, Any, List
 import msgspec
 from django.http import HttpRequest, HttpResponse
 from django.views import View
+from functools import wraps
 
 from .core import json_response
-from .decorators import json, validate, api
+from .decorators import validate
 
 # Fast utility for struct to dict conversion
 def struct_to_dict(data):
@@ -22,32 +23,60 @@ T = TypeVar('T', bound=msgspec.Struct)
 
 class APIView(View):
     """Base API view with automatic msgspec serialization.
-    
-    Use decorators on methods for validation and serialization:
-    
+
+    Features:
+    - Methods with @validate decorators get request validation + response serialization
+    - Methods without decorators that return dicts/lists are auto-serialized to JSON
+    - Methods returning HttpResponse objects work as-is
+
+    Usage examples:
+
         class UserAPI(APIView):
-            @json(List[UserOut])
+            @validate(response_schema=List[UserOut])           # Response serialization only
             def get(self, request):
                 return User.objects.all()
-            
-            @api(request_schema=UserIn, response_schema=UserOut)
+
+            @validate(UserIn)                                  # Request validation only (most common)
             def post(self, request):
                 # request.validated_data contains UserIn instance
                 return User.objects.create(...)
-            
-            @api(request_schema=UserUpdate, response_schema=UserOut)
+
+            @validate(UserUpdate, response_schema=UserOut)     # Both validation and serialization
             def put(self, request, user_id):
                 # request.validated_data contains UserUpdate instance
                 user = User.objects.get(id=user_id)
                 # update user...
                 return user
-            
-            @json()
+
             def delete(self, request, user_id):
                 User.objects.filter(id=user_id).delete()
-                return {"message": "User deleted"}
+                return {"message": "User deleted"}  # Auto-serialized to JSON
     """
-    pass
+
+    def dispatch(self, request, *args, **kwargs):
+        """Override dispatch to auto-serialize dict responses."""
+        # Get the view method (get, post, put, etc.)
+        handler = getattr(self, request.method.lower())
+
+        # Check if method is decorated with validate
+        is_decorated = hasattr(handler, '_is_decorated')
+
+        # Call the handler method
+        response = super().dispatch(request, *args, **kwargs)
+
+        # If method is not decorated and returns non-HttpResponse, auto-serialize
+        if not is_decorated:
+            try:
+                # Check if it's already an HttpResponse
+                if hasattr(response, 'status_code'):
+                    return response
+            except AttributeError:
+                pass
+
+            # If it's a dict/list/etc., serialize to JSON
+            return json_response(response, schema=None)
+
+        return response
 
 
 class ModelAPIView(APIView):
@@ -56,12 +85,12 @@ class ModelAPIView(APIView):
     Usage:
         class UserDetailAPI(ModelAPIView):
             model = User
-            
-            @json(UserOut)
+
+            @validate(response_schema=UserOut)
             def get(self, request, pk):
                 return self.get_object()
-            
-            @api(request_schema=UserUpdate, response_schema=UserOut)
+
+            @validate(UserUpdate, response_schema=UserOut)
             def put(self, request, pk):
                 user = self.get_object()
                 # Update with request.validated_data
@@ -85,12 +114,12 @@ class ListAPIView(APIView):
     Usage:
         class UserListAPI(ListAPIView):
             model = User
-            
-            @json(List[UserOut])
+
+            @validate(response_schema=List[UserOut])
             def get(self, request):
                 return self.get_queryset()
-            
-            @api(request_schema=UserIn, response_schema=UserOut)
+
+            @validate(UserIn)
             def post(self, request):
                 return self.perform_create(request.validated_data)
     """
@@ -118,8 +147,8 @@ class CreateAPIView(APIView):
     Usage:
         class UserCreateAPI(CreateAPIView):
             model = User
-            
-            @api(request_schema=UserIn, response_schema=UserOut)
+
+            @validate(UserIn)
             def post(self, request):
                 return self.perform_create(request.validated_data)
     """
@@ -138,8 +167,8 @@ class UpdateAPIView(ModelAPIView):
     Usage:
         class UserUpdateAPI(UpdateAPIView):
             model = User
-            
-            @api(request_schema=UserUpdate, response_schema=UserOut)
+
+            @validate(UserUpdate)
             def put(self, request, pk):
                 return self.perform_update(self.get_object(), request.validated_data)
     """
@@ -159,20 +188,19 @@ class DetailAPIView(ModelAPIView):
     Usage:
         class UserDetailAPI(DetailAPIView):
             model = User
-            
-            @json(UserOut)
+
+            @validate(response_schema=UserOut)
             def get(self, request, pk):
                 return self.get_object()
-            
-            @api(request_schema=UserUpdate, response_schema=UserOut)
+
+            @validate(UserUpdate)
             def put(self, request, pk):
                 return self.perform_update(self.get_object(), request.validated_data)
-            
-            @api(request_schema=UserPatch, response_schema=UserOut)  
+
+            @validate(UserPatch)
             def patch(self, request, pk):
                 return self.perform_update(self.get_object(), request.validated_data)
-            
-            @json()
+
             def delete(self, request, pk):
                 self.get_object().delete()
                 return {"message": "Deleted successfully"}

@@ -1,10 +1,33 @@
 [project]
-name = "dj-msgspec"
+name = "django-rapid"
 version = "0.1.0"
-description = "Fast JSON serialization for Django using msgspec"
+description = "Fast JSON validation and serialization for Django using msgspec"
 readme = "README.md"
+keywords = [
+    "django",
+    "json",
+    "serialization",
+    "msgspec",
+    "fast",
+    "rapid",
+    "performance",
+    "api",
+    "rest",
+    "validation",
+    "decorator",
+    "encoding",
+    "decoding",
+    "queryset",
+    "model",
+    "struct",
+    "schema",
+    "view",
+    "response",
+    "request",
+    "json-api"
+]
 authors = [
-    { name = "farhan", email = "farhanalirazaazeemi@gmail.com" }
+    { name = "Farhan Ali Raza", email = "farhanalirazaazeemi@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [

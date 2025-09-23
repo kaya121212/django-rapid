@@ -48,6 +48,10 @@ clean:
 build: clean
     uv build
 
+# Publish to PyPI (requires API token)
+publish: build
+    uv publish
+
 # Development install
 dev:
     uv pip install -e .

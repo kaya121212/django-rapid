@@ -2,7 +2,7 @@
 
 from .schemas import Schema
 from .core import encode, decode, json_response
-from .decorators import json, validate, api
+from .decorators import validate
 from .views import (
     APIView,
     ModelAPIView,
@@ -22,9 +22,7 @@ __all__ = [
     # Schema
     "Schema",
     # Decorators
-    "json",
     "validate",
-    "api",
     # Views
     "APIView",
     "ModelAPIView",

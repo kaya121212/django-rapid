@@ -5,7 +5,7 @@ import pytest
 from typing import List
 from django.test import TestCase, RequestFactory
 
-from rapid import Schema, json, api, APIView
+from rapid import Schema, validate, APIView
 from .models import UserModel
 
 
@@ -47,11 +47,11 @@ class TestAPIViewWithDecorators(TestCase):
         """Test APIView with decorators on individual methods."""
         
         class UserAPI(APIView):
-            @json(List[UserOut])
+            @validate(response_schema=List[UserOut])
             def get(self, request):
                 return UserModel.objects.all()
 
-            @api(request_schema=UserIn, response_schema=UserOut)
+            @validate(UserIn)
             def post(self, request):
                 return UserModel.objects.create(
                     name=request.validated_data.name,
@@ -59,7 +59,7 @@ class TestAPIViewWithDecorators(TestCase):
                     age=request.validated_data.age
                 )
 
-            @api(request_schema=UserUpdate, response_schema=UserOut)
+            @validate(UserUpdate)
             def put(self, request, user_id):
                 user = UserModel.objects.get(id=user_id)
                 if request.validated_data.name:
@@ -71,7 +71,6 @@ class TestAPIViewWithDecorators(TestCase):
                 user.save()
                 return user
 
-            @json()
             def delete(self, request, user_id):
                 UserModel.objects.filter(id=user_id).delete()
                 return {"message": "User deleted", "id": user_id}
