@@ -225,7 +225,7 @@ def write_results_to_file(django_results: Dict[str, Dict[str, Any]], fastapi_res
             # Header
             f.write("="*80 + "\n")
             f.write("🚀 DJ-MSGSPEC vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON\n")
-            f.write("   Benchmarking Django with dj-msgspec (@json, @api) decorators vs FastAPI\n")
+            f.write("   Benchmarking Django with dj-msgspec (@validate) decorator vs FastAPI\n")
             f.write("   Including serialization, validation, and plain JSON endpoints\n")
             f.write("="*80 + "\n\n")
 
@@ -352,7 +352,7 @@ def run_benchmark():
     
     print("\n" + "="*80)
     print("🚀 DJ-MSGSPEC vs FASTAPI: COMPREHENSIVE PERFORMANCE COMPARISON")
-    print("   Benchmarking Django with dj-msgspec (@json, @api) decorators vs FastAPI")
+    print("   Benchmarking Django with dj-msgspec (@validate) decorator vs FastAPI")
     print("   Including serialization, validation, and plain JSON endpoints")
     print(f"   Requests: {REQUESTS} | Concurrency: {CONCURRENCY} | Port: {PORT}")
     print("="*80)

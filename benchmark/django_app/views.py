@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 from typing import List
 from django.http import HttpRequest, JsonResponse, HttpResponse
 from django.db import models
-from rapid import json, api, Schema
+from rapid import validate, Schema
 import msgspec
 
 # Real Django Models for realistic benchmarking
@@ -210,25 +210,25 @@ def setup_database():
 # Real-world API endpoints using actual database operations
 
 # 1. Basic list endpoints - real ORM queries
-@json(List[UserSchema])
+@validate(response_schema=List[UserSchema])
 def users_list(request: HttpRequest):
     """Get users with post counts - real database query with annotation."""
     limit = int(request.GET.get('limit', 100))
     return get_users_from_db(limit)
 
-@json(List[PostSchema])
+@validate(response_schema=List[PostSchema])
 def posts_list(request: HttpRequest):
     """Get posts with author info - real database query with joins."""
     limit = int(request.GET.get('limit', 100))
     return get_posts_from_db(limit)
 
 # 2. Complex relationship queries
-@json(dict)
+@validate(response_schema=dict)
 def user_with_posts(request: HttpRequest, user_id: int):
     """Get user with their posts - complex relationship query."""
     return get_user_with_posts(user_id)
 
-@json(List[PostSchema])
+@validate(response_schema=List[PostSchema])
 def user_posts(request: HttpRequest, user_id: int):
     """Get all posts by a specific user."""
     posts = Post.objects.select_related('author').filter(author_id=user_id)
@@ -254,7 +254,7 @@ def user_posts(request: HttpRequest, user_id: int):
     ]
 
 # 3. CRUD operations
-@api(request_schema=CreateUserSchema, response_schema=UserSchema)
+@validate(CreateUserSchema, response_schema=UserSchema)
 def create_user(request: HttpRequest):
     """Create user with validation - real database write."""
     user_data = request.validated_data
@@ -274,7 +274,7 @@ def create_user(request: HttpRequest):
         post_count=0
     )
 
-@json(UserSchema)
+@validate(response_schema=UserSchema)
 def get_user(request: HttpRequest, user_id: int):
     """Get single user - real database lookup."""
     try:
@@ -293,7 +293,7 @@ def get_user(request: HttpRequest, user_id: int):
         raise Http404("User not found")
 
 # 4. Search and filtering
-@json(List[UserSchema])
+@validate(response_schema=List[UserSchema])
 def search_users(request: HttpRequest):
     """Search users by name or email with real database filtering."""
     query = request.GET.get('q', '')
@@ -320,7 +320,7 @@ def search_users(request: HttpRequest):
     ]
 
 # 5. Dashboard/Stats endpoint
-@json(dict)
+@validate(response_schema=dict)
 def dashboard_data(request: HttpRequest):
     """Get dashboard statistics - multiple queries in one endpoint."""
     # Real database aggregations

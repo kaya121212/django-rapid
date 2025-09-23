@@ -1,11 +1,11 @@
-# django-rapid
+# dj-msgspec
 
 Fast JSON serialization and validation for Django using msgspec. Provides a simple, FastAPI-like interface for high-performance JSON encoding/decoding with automatic request validation and response serialization.
 
 ## Installation
 
 ```bash
-pip install django-rapid
+pip install dj-msgspec
 ```
 
 ## Quick Start
@@ -14,7 +14,7 @@ pip install django-rapid
 
 ```python
 from typing import List
-from rapid import json, Schema
+from rapid import validate, Schema
 from django.contrib.auth.models import User
 
 # Define your schemas
@@ -29,15 +29,19 @@ class UserIn(Schema):
     password: str
 
 # Response serialization only
-@json(List[UserOut])
+@validate(response_schema=List[UserOut])
 def get_users(request):
     return User.objects.all()  # Automatically serialized to JSON
 
 # Request validation and response serialization
-@api(request_schema=UserIn, response_schema=UserOut)
+@validate(UserIn, response_schema=UserOut)
 def create_user(request):
     # request.validated_data contains the validated UserIn instance
-    user = User.objects.create_user(**request.validated_data.__dict__)
+    user = User.objects.create_user(
+        username=request.validated_data.username,
+        email=request.validated_data.email,
+        password=request.validated_data.password
+    )
     return user  # Automatically serialized to UserOut
 ```
 
@@ -45,7 +49,8 @@ def create_user(request):
 
 ```python
 from typing import List
-from rapid import APIView, Schema
+from rapid import APIView, validate, Schema
+from django.contrib.auth.models import User
 
 class UserOut(Schema):
     id: int
@@ -53,7 +58,7 @@ class UserOut(Schema):
     email: str
 
 class UserListAPI(APIView):
-    @json(List[UserOut])
+    @validate(response_schema=List[UserOut])
     def get(self, request):
         return User.objects.all()  # Automatically serialized to JSON
 ```
@@ -61,7 +66,8 @@ class UserListAPI(APIView):
 ### Request Validation
 
 ```python
-from rapid import api, Schema
+from rapid import validate, Schema
+from django.contrib.auth.models import User
 
 class UserIn(Schema):
     username: str
@@ -73,7 +79,7 @@ class UserOut(Schema):
     username: str
     email: str
 
-@api(request_schema=UserIn, response_schema=UserOut)
+@validate(UserIn, response_schema=UserOut)
 def create_user(request):
     # request.validated_data contains the validated UserIn instance
     user = User.objects.create_user(
@@ -111,9 +117,9 @@ user_data = decode(request.body, UserIn)
 
 ### Decorators
 
-- `@json(schema)` - Automatically serialize view responses to JSON
+- `@validate(response_schema=schema)` - Automatically serialize view responses to JSON
 - `@validate(schema)` - Validate request data against a schema
-- `@api(request_schema, response_schema)` - Combined request validation and response serialization
+- `@validate(request_schema, response_schema=response_schema)` - Combined request validation and response serialization
 
 ### Class-Based Views
 
@@ -136,7 +142,8 @@ user_data = decode(request.body, UserIn)
 
 ```python
 # views.py
-from rapid import APIView, Schema
+from typing import List
+from rapid import APIView, validate, Schema
 from myapp.models import Product
 
 class ProductSchema(Schema):
@@ -146,19 +153,19 @@ class ProductSchema(Schema):
     in_stock: bool
 
 class ProductListAPI(APIView):
-    @json(List[ProductSchema])
+    @validate(response_schema=List[ProductSchema])
     def get(self, request):
         return Product.objects.filter(in_stock=True)
 
 class ProductDetailAPI(APIView):
-    @json(ProductSchema)
+    @validate(response_schema=ProductSchema)
     def get(self, request, product_id):
         return Product.objects.get(id=product_id)
 
-    @api(request_schema=ProductSchema, response_schema=ProductSchema)
+    @validate(ProductSchema, response_schema=ProductSchema)
     def put(self, request, product_id):
         # Update product with validated data
-        product = self.get_object()
+        product = Product.objects.get(id=product_id)
         for key, value in request.validated_data.__dict__.items():
             setattr(product, key, value)
         product.save()
@@ -174,7 +181,9 @@ urlpatterns = [
 ### CRUD Operations
 
 ```python
-from rapid import ListAPIView, CreateAPIView, UpdateAPIView, Schema
+from typing import List
+from rapid import ListAPIView, CreateAPIView, UpdateAPIView, validate, Schema
+from myapp.models import Article
 
 class ArticleIn(Schema):
     title: str
@@ -191,28 +200,28 @@ class ArticleOut(Schema):
 class ArticleList(ListAPIView):
     model = Article
 
-    @json(List[ArticleOut])
+    @validate(response_schema=List[ArticleOut])
     def get(self, request):
         return self.get_queryset()
 
 class ArticleCreate(CreateAPIView):
     model = Article
 
-    @api(request_schema=ArticleIn, response_schema=ArticleOut)
+    @validate(ArticleIn, response_schema=ArticleOut)
     def post(self, request):
         return self.perform_create(request.validated_data)
 
 class ArticleUpdate(UpdateAPIView):
     model = Article
 
-    @api(request_schema=ArticleIn, response_schema=ArticleOut)
+    @validate(ArticleIn, response_schema=ArticleOut)
     def put(self, request, pk):
         return self.perform_update(self.get_object(), request.validated_data)
 ```
 
 ## Performance
 
-django-rapid uses msgspec for JSON operations, providing:
+dj-msgspec uses msgspec for JSON operations, providing:
 
 - 3-10x faster serialization than Django's built-in JSON encoder
 - 2-5x faster than Django REST Framework
